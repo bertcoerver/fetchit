@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- Add support for Clic & Miam session management and update documentation
+
 ## 0.6.1
 
 - Keep the e-Primo session alive by using it every ten minutes
