@@ -46,6 +46,10 @@ export FETCHIT_SAVE_TOKEN
 # from the panel, and kept on the add-on's own volume, not beside the config.
 export FETCHIT_EPRIMO_SESSION="/data/eprimo-session.json"
 
+# The Clic & Miam session, for a canteen's menu: made by signing in, or by
+# pasting a session in, from the panel. On the add-on's own volume too.
+export FETCHIT_CLICETMIAM_SESSION="/data/clicetmiam-session.json"
+
 # A cookies.txt beside fetchit.json, for when YouTube asks to "confirm you're
 # not a bot". Off unless the file is there.
 if [ -f /config/youtube-cookies.txt ]; then

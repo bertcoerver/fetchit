@@ -582,3 +582,45 @@ def test_the_e_primo_session_is_kept_alive_and_its_end_said_once(tmp_path, monke
     )
     answers[:] = [{"type": "PERSRELELEVE"}]
     assert service.eprimo_keep_alive() is True  # a new sign-in is kept alive again
+
+
+# --- the Clic & Miam box -----------------------------------------------------
+
+
+def test_the_clic_et_miam_box_is_only_for_a_config_with_a_menu(running, tmp_path, monkeypatch):
+    from fetchit import clicetmiam
+
+    monkeypatch.setenv(clicetmiam.SESSION_ENV, str(tmp_path / "clicetmiam-session.json"))
+    start, _library = running
+    base, _service = start()
+    assert _call(base, "/api/clicetmiam") == (200, {"wanted": False, "signed_in": None, "accepted": False, "stored_login": False})
+
+    config = json.loads((tmp_path / "fetchit.json").read_text())
+    config["feeds"].append({"name": "Cantine", "url": "https://www.clicetmiam.fr/mesmenus/1234/5678"})
+    (tmp_path / "fetchit.json").write_text(json.dumps(config))
+    status, box = _call(base, "/api/clicetmiam")
+    assert (status, box["wanted"], box["signed_in"]) == (200, True, None)
+
+
+def test_the_clic_et_miam_box_signs_in_or_keeps_a_pasted_session(running, tmp_path, monkeypatch):
+    from fetchit import clicetmiam
+
+    monkeypatch.setenv(clicetmiam.SESSION_ENV, str(tmp_path / "clicetmiam-session.json"))
+    done = []
+
+    def fake_sign_in(email, password):
+        if password != "s3cret":
+            raise clicetmiam.ClicetmiamError("Clic & Miam did not accept the email and password.")
+        done.append(("signed in", email))
+
+    monkeypatch.setattr(clicetmiam, "sign_in", fake_sign_in)
+    monkeypatch.setattr(clicetmiam, "keep_session", lambda cookie: done.append(("kept", cookie)))
+    start, _library = running
+    base, _service = start()
+
+    status, refused = _call(base, "/api/clicetmiam/login", {"username": "parent@example.org", "password": "wrong"})
+    assert status == 422 and "did not accept" in refused["error"]
+    assert _call(base, "/api/clicetmiam/login", {"username": "parent@example.org"})[0] == 422
+    assert _call(base, "/api/clicetmiam/login", {"username": "parent@example.org", "password": "s3cret"})[0] == 200
+    assert _call(base, "/api/clicetmiam/login", {"cookie": "testsession0123456789"})[0] == 200
+    assert done == [("signed in", "parent@example.org"), ("kept", "testsession0123456789")]

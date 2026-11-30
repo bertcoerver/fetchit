@@ -53,6 +53,7 @@ from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 from . import cache
 from .download import download_to, fetch_text
+from . import feeds
 from .feeds import FeedConfig, FeedError, FeedItem, ParsedFeed
 
 SITE_URL = "https://ent.e-primo.fr"
@@ -96,7 +97,7 @@ class EprimoError(FeedError):
     """Raised when an e-Primo blog cannot be read."""
 
 
-class SignedOut(EprimoError):
+class SignedOut(EprimoError, feeds.SignedOut):
     """Raised when e-Primo wants a sign-in fetchit cannot do by itself."""
 
 

@@ -41,7 +41,6 @@ from datetime import datetime, timedelta, timezone
 from . import cache, timing
 from .config import Config, ConfigError
 from .download import download_to, suffix_for
-from .eprimo import SignedOut
 from .errorlog import log_exception, log_line
 from .notify import notify
 from .feeds import (
@@ -49,6 +48,7 @@ from .feeds import (
     FeedError,
     FeedItem,
     ParsedFeed,
+    SignedOut,
     SourceBlocked,
     apply_filters,
     feed_image,

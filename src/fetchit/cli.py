@@ -7,6 +7,7 @@ Subcommands:
     forget          delete episodes and let the next run fetch them again
     doctor          check the tools, the config and the library
     eprimo-login    sign in to e-Primo, for a school blog behind ÉduConnect
+    clicetmiam-login  sign in to Clic & Miam, for a school canteen's menu
     serve           run on a schedule, with a web GUI
 """
 
@@ -202,6 +203,38 @@ def _cmd_eprimo_login(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_clicetmiam_login(args: argparse.Namespace) -> int:
+    import getpass
+
+    from . import clicetmiam
+    from .config import load_dotenv_once
+
+    load_dotenv_once()
+    if args.status:
+        since = clicetmiam.signed_in_since()
+        if since is None:
+            print("Not signed in to Clic & Miam.")
+            return 1
+        alive = clicetmiam.check()
+        print(f"Signed in to Clic & Miam on {since}; the session is {'still good' if alive else 'no longer accepted'}.")
+        return 0 if alive else 1
+    if args.forget:
+        clicetmiam.sign_out()
+        print("The Clic & Miam session is forgotten.")
+        return 0
+    if args.cookie is not None:
+        cookie = args.cookie or getpass.getpass(f"{clicetmiam.COOKIE} (from a browser or a shortcut): ")
+        clicetmiam.keep_session(cookie)
+        print(f"Clic & Miam accepts that session. It is kept in {clicetmiam.session_path()}.")
+        return 0
+
+    user = args.user or input("Clic & Miam email: ").strip()
+    password = getpass.getpass("Clic & Miam password (used once, kept nowhere): ")
+    clicetmiam.sign_in(user, password)
+    print(f"Signed in. The session is kept in {clicetmiam.session_path()}; the password is not kept.")
+    return 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
 
@@ -257,6 +290,20 @@ def _parser() -> argparse.ArgumentParser:
     login.add_argument("--status", action="store_true", help="say whether a session is kept and still accepted")
     login.add_argument("--forget", action="store_true", help="forget the kept session")
     login.set_defaults(handler=_cmd_eprimo_login)
+
+    menus = commands.add_parser(
+        "clicetmiam-login",
+        help="sign in to Clic & Miam, for a school canteen's menu",
+        description="Sign in to Clic & Miam and keep the session, so runs can read a canteen's menu. "
+                    "The password is asked for, used once, and kept nowhere. Or keep a session "
+                    "copied from a browser or a shortcut with --cookie, which needs no password.",
+    )
+    menus.add_argument("--user", help="the email you sign in with (asked for otherwise)")
+    menus.add_argument("--cookie", nargs="?", const="", metavar="PHPSESSID",
+                       help="keep this session instead of signing in (asked for if left out)")
+    menus.add_argument("--status", action="store_true", help="say whether a session is kept and still accepted")
+    menus.add_argument("--forget", action="store_true", help="forget the kept session")
+    menus.set_defaults(handler=_cmd_clicetmiam_login)
 
     serve = commands.add_parser(
         "serve",

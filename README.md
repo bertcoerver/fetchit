@@ -4,7 +4,7 @@ Download feeds into a media library that other tools can read.
 
 fetchit reads the feeds named in a config file (RSS and podcast feeds, ARTE
 collections, NPO Start series, YouTube channels, Bayam and Les Mini Mondes
-magazine links, a school's blog on e-Primo) and
+magazine links, a school's blog on e-Primo, a school canteen's menu on Clic & Miam) and
 downloads what is new into one folder, laid out the way a media server expects:
 
 ```
@@ -58,6 +58,7 @@ fetchit forget "The Daily Show"        # list a feed's episodes, with their ids
 fetchit forget "The Daily Show" "Ep 4" # delete an episode so the next run fetches it again
 fetchit doctor                         # check ffmpeg, yt-dlp, the config and the library
 fetchit eprimo-login                   # sign in to e-Primo, for a school blog (asks for the password)
+fetchit clicetmiam-login               # sign in to Clic & Miam, for a canteen's menu (asks for the password)
 ```
 
 A run reads every feed at once, then downloads each feed's new items one at a
@@ -119,6 +120,7 @@ Each feed:
 | `keep_days` | optional | Overrides the library's. |
 | `refresh_image` | optional | `false` keeps the feed's poster as first downloaded, for a source whose artwork changes every episode. |
 | `language` | optional | Written into `feed.json` where the source does not say (a YouTube channel). |
+| `menu` | optional | For a [canteen's menu](#clic--miam): `"day"` (the default) or `"week"`. |
 | `extract` | optional | New fields cut out of existing ones by regex: `{"episode_id": {"from": "link", "pattern": "/(\\d+)/"}}`. |
 | `<field>_contains` / `_excludes` / `_matches` | optional | Filters: keep items whose field contains / doesn't contain any of these terms, or matches any of these regexes. Case-insensitive. |
 | `<field>_min` / `_max` | optional | Filters on a number or a duration: `"duration_seconds_min": "7:00"`. |
@@ -175,7 +177,7 @@ Decided per item, with nothing to configure:
   YouTube video, or carries a video enclosure. Filed under `shows/`.
 - **text** — anything else. Filed under `articles/` as a record only, so a blog can
   still be sent on by rssignal. A post from an [e-Primo blog](#e-primo) has its
-  photos filed beside its record.
+  photos filed beside its record; a [canteen's menu](#clic--miam) is one a day.
 
 A feed that mixes them gets a folder of each kind.
 
@@ -403,6 +405,73 @@ environment of whatever runs it.
 Only an account that signs in with an ÉduConnect identifier and password works;
 one that goes through FranceConnect does not.
 
+### Clic & Miam
+
+A school canteen's menu on Clic & Miam (`www.clicetmiam.fr`), as one item a day
+or one a week:
+
+```json
+{"name": "Cantine",
+ "url": "https://www.clicetmiam.fr/mesmenus/1234/5678"}
+```
+
+The `url` is the address of the menu's page in a browser — the canteen and the
+menu (Primaire, Adulte, …) as two numbers — with or without the date after them.
+The site shows past days as no longer available, so only today and later can be
+read.
+
+**A day**, by default. Each run reads **today's** menu, and only today's:
+tomorrow's would be sent on a day early. The item is written to be sent as it is,
+with no `message_template` in rssignal: titled by the day, with a line per dish and
+its course as an emoji —
+
+```
+Menu du lundi 30 novembre
+
+🥗 Carottes râpées vinaigrette BIO et surimi
+🍗 Rôti de dinde Nouvelle Agriculture au jus
+🥦 Beignets de brocolis
+🧀 Gouda BIO
+🍮 Liégeois chocolat
+```
+
+A main course that is fish is 🐟, and one without meat 🥚. Courses the canteen
+fills with a placeholder (`-`, `(Plat Complet)`) are left out, and a day without a
+menu (a weekend, a holiday) is no item.
+
+**A week**, with `"menu": "week"`. The week's first run reads every day from then to
+Sunday and makes one item of them, "Menus de la semaine du 30 novembre", a block
+per day, so rssignal sends it as it reads — on several messages, cut between days,
+should it ever be too long for one. A day the canteen hasn't published by then is
+not in it. For both, keep two feeds with the same `url`.
+
+Either is listed from 05:00 local time, so a run at night sends nobody anything;
+the first run after that — 06:00 in the add-on's default schedule — brings it, and
+with `FETCHIT_NOTIFY` pointed at rssignal it is in Signal minutes later.
+
+An item has no `link`: the page is behind a sign-in, and a link to a sign-in page
+is no use in a message. For a `message_template` of your own there is
+`menu_link` (the page), and for a day also `courses` (a line per course by name,
+`Plat : Rôti de dinde…`) and `dishes` (the dishes on one line, separated by ` - `).
+A week's layout is its own, as a blog post's is.
+
+**Signing in.** The menus are for the canteen's families, so fetchit reads them
+as you:
+
+```bash
+fetchit clicetmiam-login                  # asks for the email and password
+fetchit clicetmiam-login --cookie         # keep a session you already have: asks for its PHPSESSID
+fetchit clicetmiam-login --status         # is there a session, and does Clic & Miam still accept it?
+fetchit clicetmiam-login --forget
+```
+
+`fetchit serve` has the same as a box on its page, shown when a feed is a Clic &
+Miam menu. Only the session is kept, in a file only you can read
+(`$FETCHIT_CLICETMIAM_SESSION`, by default beside the cache). Clic & Miam keeps a
+session that is used for months, and every run uses it. When it does end, the
+feed stops with `Sign in again`. To never be asked, set `FETCHIT_CLICETMIAM_USER`
+and `FETCHIT_CLICETMIAM_PASSWORD`, and fetchit signs in again by itself.
+
 ## Quality
 
 Every video source offers several renditions. Which one is right depends on where
@@ -450,7 +519,8 @@ The layout is the contract between fetchit and whatever reads it.
   "audio", "file": …}` in order, each `file` a name beside the record
   (`<name>-1.jpg`, `<name>-2.jpg`, …). `description` still holds all of its text and
   `image` names its first picture, for a reader that knows nothing of bodies. Only
-  an e-Primo blog writes one today.
+  an e-Primo blog writes one with pictures; a canteen's [weekly menu](#clic--miam)
+  writes one of text alone, a block per day.
 - **`feed.json`** in each feed folder: `format`, `name`, `title`, `description`,
   `url`, `link`, `author`, `language`, `explicit`, and `image`, the file name of its
   artwork.

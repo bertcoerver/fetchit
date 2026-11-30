@@ -472,6 +472,42 @@ class Service:
         log_line("e-Primo: signed in")
         return self.eprimo()
 
+    def clicetmiam(self, *, ask: bool = True) -> dict:
+        """Where the Clic & Miam sign-in stands, for the panel's box.
+
+        ``wanted`` is whether any feed is a canteen's menu — without one there
+        is no box. ``ask`` puts the kept session to Clic & Miam.
+        """
+        from . import clicetmiam
+
+        try:
+            wanted = any(clicetmiam.is_clicetmiam_link(url) for cfg in self.config().feeds for url in cfg.sources)
+        except FeedError:
+            wanted = False
+        since = clicetmiam.signed_in_since()
+        return {
+            "wanted": wanted,
+            "signed_in": since,
+            "accepted": bool(since) and wanted and ask and clicetmiam.check(),
+            "stored_login": clicetmiam.has_stored_login(),
+        }
+
+    def clicetmiam_login(self, username=None, password=None, cookie=None) -> dict:
+        """Sign in to Clic & Miam, or keep a session pasted in. Nothing but the session is kept."""
+        from . import clicetmiam
+
+        if isinstance(cookie, str) and cookie.strip():
+            clicetmiam.keep_session(cookie)
+            text = "kept a session pasted in"
+        elif isinstance(username, str) and isinstance(password, str):
+            clicetmiam.sign_in(username, password)
+            text = "signed in"
+        else:
+            raise ValueError("An email and a password, or a PHPSESSID, are needed.")
+        self.activity.appendleft({"when": _iso(time.time()), "kind": "Clic & Miam", "text": text, "ok": True})
+        log_line(f"Clic & Miam: {text}")
+        return self.clicetmiam()
+
     def feeds(self) -> list[dict]:
         config = self.config()
         state = State.load(config.library)
@@ -1054,6 +1090,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, svc.config_view())
             elif path == "/api/eprimo":
                 self._json(HTTPStatus.OK, svc.eprimo())
+            elif path == "/api/clicetmiam":
+                self._json(HTTPStatus.OK, svc.clicetmiam())
             elif path.startswith("/api/jobs/"):
                 job = svc.jobs.get(path.rsplit("/", 1)[-1])
                 if job is None:
@@ -1091,6 +1129,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/eprimo/login":
             try:
                 self._json(HTTPStatus.OK, svc.eprimo_login(body.get("username"), body.get("password")))
+            except (FeedError, ValueError) as exc:
+                self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
+        elif path == "/api/clicetmiam/login":
+            try:
+                self._json(HTTPStatus.OK, svc.clicetmiam_login(
+                    body.get("username"), body.get("password"), body.get("cookie")))
             except (FeedError, ValueError) as exc:
                 self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
         elif path in ("/api/links", "/api/links/remove"):

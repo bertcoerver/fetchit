@@ -87,7 +87,11 @@ KNOWN_KEYS = (
     "keep_days",
     "refresh_image",
     "language",
+    "menu",
 )
+
+# What a canteen's menu feed (:mod:`fetchit.clicetmiam`) makes: an item a day, or a week.
+MENU_PERIODS = ("day", "week")
 
 # Keys that belong in rssignal's feeds.json rather than here. Somebody splitting
 # one config into two will paste a few of these across, and "unknown key" alone
@@ -154,6 +158,14 @@ class SourceBlocked(FeedError):
     at night — is doing exactly what it was set up to do, and the feed will read
     fine the next time the window is open. So this is reported as a skip rather
     than a failure, and leaves no traceback behind.
+    """
+
+
+class SignedOut(FeedError):
+    """Raised when a source behind a sign-in wants one fetchit cannot do by itself.
+
+    Not a fault to trace: the feed waits, and carries on from where it stopped
+    once someone has signed in again. Its message says how.
     """
 
 
@@ -240,7 +252,8 @@ class FeedConfig:
     library, ``None`` for the library's default. ``refresh_image`` off keeps the
     feed's artwork as it was first fetched, for a source whose "artwork" is
     whatever it is showing this week. ``language`` is written into the feed's
-    metadata where the source does not say.
+    metadata where the source does not say. ``menu`` is, for a canteen's menu,
+    whether it makes an item a ``"day"`` or a ``"week"``.
     """
 
     url: str
@@ -256,6 +269,7 @@ class FeedConfig:
     language: str | None = None
     urls: tuple[str, ...] = ()
     urls_file: str | None = None
+    menu: str = "day"
 
     @property
     def sources(self) -> tuple[str, ...]:
@@ -438,6 +452,15 @@ def _build_feed_config(
     ):
         raise FeedError(f"{where} keep_days must be a whole number of days; 0 keeps everything.")
 
+    menu = raw.get("menu", "day")
+    if menu not in MENU_PERIODS:
+        raise FeedError(f"{where} menu must be one of {list(MENU_PERIODS)}.")
+    if "menu" in raw:
+        from .clicetmiam import is_clicetmiam_link
+
+        if not all(is_clicetmiam_link(url) for url in urls):
+            raise FeedError(f"{where} has \"menu\", which is only for a canteen's menu on Clic & Miam.")
+
     try:
         quality = parse_quality(raw.get("quality"), where, base)
     except ValueError as exc:
@@ -457,6 +480,7 @@ def _build_feed_config(
         keep_days=keep_days,
         refresh_image=refresh_image,
         language=language.strip() if isinstance(language, str) else None,
+        menu=menu,
     )
 
 
@@ -943,13 +967,15 @@ def feed_image(cfg: FeedConfig) -> str | None:
     ``None`` too for a feed whose address is the link of one item (see
     :func:`~fetchit.media.is_item_link`): a video is not a show, and has no
     artwork to speak for a feed of saved links.
+    And for a source that shows no picture of its own and is no feed to find
+    one in (see :func:`~fetchit.media.has_no_artwork`).
 
     Raises :class:`SourceBlocked` or :class:`FeedError` if the source can't be
     read.
     """
-    from .media import check_source_available, is_item_link, source_image
+    from .media import check_source_available, has_no_artwork, is_item_link, source_image
 
-    if is_item_link(cfg.url):
+    if is_item_link(cfg.url) or has_no_artwork(cfg.url):
         return None
     check_source_available(cfg.url)
     image = source_image(cfg.url)

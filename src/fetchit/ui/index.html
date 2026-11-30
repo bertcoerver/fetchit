@@ -119,6 +119,24 @@
       <p class="muted" style="font-size:13px;margin:10px 0 0">The school blog is read as you. The password is used for this one sign-in and kept nowhere; what is kept is the e-Primo session it gives.</p>
     </section>
 
+    <section class="hidden" id="clicetmiam-section">
+      <h2>Clic &amp; Miam</h2>
+      <p class="config-line" id="clicetmiam-line" style="margin:0 0 10px"></p>
+      <form id="clicetmiam-form" autocomplete="off">
+        <label class="field">Email
+          <input id="clicetmiam-user" type="email" autocapitalize="off" autocomplete="username" spellcheck="false">
+        </label>
+        <label class="field">Password
+          <input id="clicetmiam-password" type="password" autocomplete="off">
+        </label>
+        <label class="field">…or a PHPSESSID copied from a browser or a shortcut
+          <input id="clicetmiam-cookie" autocapitalize="off" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="actions"><button class="primary" id="clicetmiam-go">Sign in</button></div>
+      </form>
+      <p class="muted" style="font-size:13px;margin:10px 0 0">The canteen's menu is read as you. The password is used for this one sign-in and kept nowhere; what is kept is the session it gives.</p>
+    </section>
+
     <section class="wide">
       <h2>Feeds <span class="spacer"></span><button class="small" id="feeds-refresh">Refresh</button></h2>
       <div class="table-wrap">
@@ -365,7 +383,7 @@ async function saveConfig() {
     const c = await api("api/config", {method: "PUT", body: {text: $("config").value, version: cfg.version}});
     cfg.version = c.version; cfg.saved = c.text; $("config").value = c.text;
     configLine(`Saved, ${c.feeds} feed(s).`, "ok");
-    loadStatus(); loadFeeds(); loadActivity(); loadEprimo();
+    loadStatus(); loadFeeds(); loadActivity(); loadEprimo(); loadClicetmiam();
   } catch (e) { configLine(esc(e.message), "bad"); $("config-save").disabled = false; }
 }
 
@@ -542,6 +560,32 @@ $("eprimo-form").addEventListener("submit", async (event) => {
   $("eprimo-go").disabled = false;
 });
 
+function showClicetmiam(c) {
+  $("clicetmiam-section").classList.toggle("hidden", !c.wanted);
+  if (!c.wanted) return;
+  const line = !c.signed_in ? `<span class="bad">Not signed in: the menu cannot be read.</span>`
+    : c.accepted ? `<span class="ok">Signed in</span> since ${esc(when(c.signed_in))}.`
+    : `<span class="bad">Clic &amp; Miam has ended the session of ${esc(when(c.signed_in))}.</span> Sign in again.`;
+  $("clicetmiam-line").innerHTML = line + (c.stored_login ? ` <span class="muted">A stored login signs in again by itself.</span>` : "");
+}
+async function loadClicetmiam() {
+  try { showClicetmiam(await api("api/clicetmiam")); } catch (e) { /* no box is better than a broken one */ }
+}
+$("clicetmiam-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const username = $("clicetmiam-user").value.trim(), password = $("clicetmiam-password").value,
+        cookie = $("clicetmiam-cookie").value.trim();
+  if (!cookie && (!username || !password)) { $("clicetmiam-line").innerHTML = `<span class="bad">An email and a password, or a PHPSESSID, are needed.</span>`; return; }
+  $("clicetmiam-go").disabled = true;
+  $("clicetmiam-line").innerHTML = `<span class="warn">Signing in…</span>`;
+  try {
+    showClicetmiam(await api("api/clicetmiam/login", {method: "POST", body: cookie ? {cookie} : {username, password}}));
+    $("clicetmiam-password").value = ""; $("clicetmiam-cookie").value = "";
+    loadActivity();
+  } catch (e) { $("clicetmiam-line").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  $("clicetmiam-go").disabled = false;
+});
+
 function setRunning(on) { document.querySelectorAll("[data-run], [data-feed], [data-again]").forEach(b => b.disabled = on); }
 
 async function start(path, body) {
@@ -566,7 +610,7 @@ async function watchJob(id) {
     await new Promise(r => setTimeout(r, 1500));
   }
   watching = null; setRunning(false);
-  loadStatus(); loadFeeds(); loadRecent(); loadActivity(); loadLog(); loadEpisodes(); loadEprimo();
+  loadStatus(); loadFeeds(); loadRecent(); loadActivity(); loadLog(); loadEpisodes(); loadEprimo(); loadClicetmiam();
 }
 
 document.querySelectorAll("[data-run]").forEach(b => b.addEventListener("click", () =>
@@ -574,7 +618,7 @@ document.querySelectorAll("[data-run]").forEach(b => b.addEventListener("click",
 $("feeds-refresh").addEventListener("click", loadFeeds);
 $("log-refresh").addEventListener("click", loadLog);
 
-loadStatus(); loadFeeds(); loadRecent(); loadActivity(); loadLog(); loadConfig(); loadEprimo();
+loadStatus(); loadFeeds(); loadRecent(); loadActivity(); loadLog(); loadConfig(); loadEprimo(); loadClicetmiam();
 setInterval(() => { loadStatus(); loadActivity(); }, 10000);
 </script>
 </body>

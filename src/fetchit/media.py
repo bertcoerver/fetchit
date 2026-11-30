@@ -11,8 +11,9 @@ nothing to configure:
     video, an NPO Start episode), or carries a video enclosure of its own.
 ``text``
     Anything else: an article, a written note. Nothing to play; the item's
-    record is the whole of it — except a post from a blog behind a sign-in
-    (:mod:`fetchit.eprimo`), whose photos are filed beside its record.
+    record is the whole of it — a canteen's menu for the day
+    (:mod:`fetchit.clicetmiam`), say — except a post from a blog behind a
+    sign-in (:mod:`fetchit.eprimo`), whose photos are filed beside its record.
 
 Some feeds are about video but carry none: the item links to a player page and
 the video itself lives behind a streaming manifest or a format catalogue.
@@ -230,6 +231,7 @@ def collection_feed(cfg: FeedConfig) -> ParsedFeed | None:
     """
     from .arte import arte_collection_id, parse_arte_collection
     from .bayam import is_bayam_link, parse_bayam
+    from .clicetmiam import is_clicetmiam_link, parse_clicetmiam
     from .eprimo import is_eprimo_link, parse_eprimo
     from .minimondes import is_minimondes_link, parse_minimondes
     from .npo import npo_series, parse_npo_series
@@ -244,6 +246,8 @@ def collection_feed(cfg: FeedConfig) -> ParsedFeed | None:
         return parse_minimondes(cfg)
     if is_eprimo_link(cfg.url):
         return parse_eprimo(cfg)
+    if is_clicetmiam_link(cfg.url):
+        return parse_clicetmiam(cfg)
     return None
 
 
@@ -374,6 +378,17 @@ def channel_feed_url(url: str) -> str | None:
     from .youtube import youtube_feed_url
 
     return youtube_feed_url(url)
+
+
+def has_no_artwork(url: str | None) -> bool:
+    """Whether ``url``'s source has no picture to show for itself, and no feed to look in.
+
+    A canteen's menu (:mod:`fetchit.clicetmiam`) is a page behind a sign-in,
+    not a feed; reading it as one would only report a sign-in wall.
+    """
+    from .clicetmiam import is_clicetmiam_link
+
+    return is_clicetmiam_link(url)
 
 
 def source_image(url: str) -> str | None:
