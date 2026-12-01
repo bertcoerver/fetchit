@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Change a feed's backfill, keep and quality from the panel's bubbles
+
 ## 0.7.0
 
 - Add support for Clic & Miam session management and update documentation
