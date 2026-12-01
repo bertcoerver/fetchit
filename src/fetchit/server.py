@@ -511,6 +511,10 @@ class Service:
     def feeds(self) -> list[dict]:
         config = self.config()
         state = State.load(config.library)
+        try:
+            _, entries, _ = self._config_data()
+        except ConfigError:
+            entries = []
         out = []
         for cfg in config.feeds:
             found = records(config.library, cfg.name)
@@ -530,6 +534,8 @@ class Service:
                 + (f", {q.part_bytes // (1024 * 1024)} MB parts" if q.part_bytes else "")
             )
             after = state.after(cfg.name)
+            at = _feed_at(entries, cfg.name)
+            entry = entries[at] if at is not None else {}
             out.append({
                 "name": cfg.name,
                 "url": cfg.url,
@@ -549,8 +555,76 @@ class Service:
                 "keep_days": config.keep_days_for(cfg),
                 "quality": quality,
                 "filters": len(cfg.filters),
+                # What the feed's own entry says, for the panel's dropdowns;
+                # a key left out there follows the library-wide default.
+                "editable": at is not None,
+                "settings": {key: entry[key] for key in FEED_SETTINGS if key in entry},
             })
         return out
+
+    def defaults(self) -> dict:
+        """The library-wide settings a feed without its own follows."""
+        config = self.config()
+        q = config.quality
+        return {
+            "keep_days": config.keep_days,
+            "quality": {
+                "max_height": q.max_height,
+                "min_height": q.min_height,
+                "part_size_mb": q.part_bytes // (1024 * 1024) if q.part_bytes else None,
+                "max_parts": q.max_parts,
+            },
+        }
+
+    def feed_settings(self, name: str, changes: dict) -> dict:
+        """Change the ``since``, ``keep_days`` and ``quality`` of the feed called ``name``.
+
+        Each key of ``changes`` given is set in the feed's entry; ``None``
+        takes it out, so the feed follows the library-wide default again (for
+        ``since``: no backfill, only what is new). ``quality`` is merged key by
+        key into what the entry has, so a setting the panel does not show
+        (``max_parts``) stays; there, ``"default"`` takes a key out and
+        ``None`` switches that limit off. Saved through :meth:`save_config`,
+        so a value a run would refuse is refused here, and the old file is kept.
+        """
+        if not isinstance(changes, dict) or not changes:
+            raise ConfigError("No settings to change.")
+        unknown = set(changes) - set(FEED_SETTINGS)
+        if unknown:
+            raise ConfigError(f"Not a setting the panel changes: {', '.join(sorted(unknown))}.")
+        data, feeds, view = self._config_data()
+        at = _feed_at(feeds, name)
+        if at is None:
+            raise ConfigError(f"No feed called {name!r} in the config; change it in the editor.")
+        entry = feeds[at]
+        for key, value in changes.items():
+            if key == "quality":
+                if value is None:
+                    entry.pop("quality", None)
+                    continue
+                if not isinstance(value, dict):
+                    raise ConfigError("quality must be an object.")
+                merged = dict(entry.get("quality") or {})
+                for qkey, qvalue in value.items():
+                    if qvalue == "default":
+                        merged.pop(qkey, None)
+                    else:
+                        merged[qkey] = qvalue
+                if merged:
+                    entry["quality"] = merged
+                else:
+                    entry.pop("quality", None)
+            elif value is None:
+                entry.pop(key, None)
+            else:
+                entry[key] = value
+        self.save_config(json.dumps(data, indent=2, ensure_ascii=False), view["version"])
+        said = ", ".join(f"{k} {'default' if v is None else json.dumps(v, ensure_ascii=False)}"
+                         for k, v in changes.items())
+        self.activity.appendleft({"when": _iso(time.time()), "kind": "settings",
+                                  "text": f"{name}: {said}", "ok": True})
+        log_line(f"settings of {name} changed from the panel: {said}")
+        return {"feed": name, "settings": {k: entry[k] for k in FEED_SETTINGS if k in entry}}
 
     def recent(self, limit: int = 30) -> list[dict]:
         config = self.config()
@@ -919,6 +993,10 @@ def _as_saved(links: list[str]) -> list[str]:
     return list(dict.fromkeys(canonical(link) for link in links))
 
 
+# The settings of a feed the panel's dropdowns change; everything else is the editor's.
+FEED_SETTINGS = ("since", "keep_days", "quality")
+
+
 def _feed_at(feeds: list, name: str) -> int | None:
     return next((i for i, f in enumerate(feeds) if isinstance(f, dict) and f.get("name") == name), None)
 
@@ -1073,7 +1151,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/status":
                 self._json(HTTPStatus.OK, svc.status())
             elif path == "/api/feeds":
-                self._json(HTTPStatus.OK, {"feeds": svc.feeds()})
+                self._json(HTTPStatus.OK, {"feeds": svc.feeds(), "defaults": svc.defaults()})
             elif path == "/api/recent":
                 self._json(HTTPStatus.OK, {"recent": svc.recent()})
             elif path == "/api/episodes":
@@ -1137,6 +1215,15 @@ class Handler(BaseHTTPRequestHandler):
                     body.get("username"), body.get("password"), body.get("cookie")))
             except (FeedError, ValueError) as exc:
                 self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
+        elif path == "/api/feeds/settings":
+            try:
+                self._json(HTTPStatus.OK, svc.feed_settings(body.get("feed"), body.get("changes")))
+            except ConfigConflict as exc:
+                self._json(HTTPStatus.CONFLICT, {"error": str(exc)})
+            except (FeedError, ValueError, TypeError) as exc:
+                self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": _untemp(str(exc))})
+            except OSError as exc:
+                self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"Could not save: {exc}"})
         elif path in ("/api/links", "/api/links/remove"):
             edit = svc.remove_links if path.endswith("/remove") else svc.add_links
             try:

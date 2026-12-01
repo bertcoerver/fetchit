@@ -73,6 +73,14 @@
   ul.links { list-style: none; margin: 0 0 12px; padding: 0; font-size: 13.5px; max-height: 240px; overflow: auto; }
   ul.links li { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
   ul.links li a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  button.pill.edit { font: inherit; font-size: 12px; background: none; cursor: pointer; padding: 0 7px; }
+  button.pill.edit:hover, button.pill.edit:focus-visible { border-color: var(--accent); color: var(--text); }
+  #pop { position: absolute; z-index: 20; width: 280px; background: var(--card); border: 1px solid var(--line);
+         border-radius: 10px; padding: 12px 14px 6px; box-shadow: 0 6px 24px rgba(0,0,0,.18); font-size: 14px; }
+  #pop b { display: block; margin-bottom: 8px; }
+  .field select { display: block; width: 100%; margin-top: 3px; background: var(--code); color: var(--text);
+                  border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font: inherit; }
+  .pop-note { font-size: 12px; margin: 0 0 6px; }
   select { font: inherit; background: var(--code); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; }
   ul.episodes { list-style: none; margin: 0; padding: 0; font-size: 14px; max-height: 420px; overflow: auto; }
   ul.episodes li { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
@@ -199,6 +207,7 @@
     </section>
   </div>
 </main>
+<div id="pop" class="hidden" role="dialog" aria-label="Feed settings"></div>
 
 <script>
 "use strict";
@@ -237,21 +246,111 @@ async function loadStatus() {
   if (s.running && !watching) watchJob(s.running.id);
 }
 
+// The settings popover: a feed's bubbles open dropdowns that save at once.
+let feedData = {}, feedDefaults = {keep_days: 0, quality: {}};
+let popFor = null;
+
+function choices(list, current) {
+  // Values are strings: "default" leaves the key out, "null" switches it off, else a number.
+  const cur = current === undefined ? "default" : current === null ? "null" : String(current);
+  if (!list.some(([v]) => v === cur)) list = [...list, [cur, cur]];
+  return list.map(([v, label]) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(label)}</option>`).join("");
+}
+const fromChoice = (v) => v === "default" ? "default" : v === "null" ? null : Number(v);
+const heightText = (h) => h ? `${h}p` : "no limit";
+
+function openSettings(btn) {
+  const name = btn.dataset.name, which = btn.dataset.set, f = feedData[name];
+  if (!f) return;
+  if (popFor === `${name}/${which}`) return closeSettings();
+  const s = f.settings || {}, q = s.quality || {}, dq = feedDefaults.quality || {};
+  let body;
+  if (which === "since") {
+    const since = s.since ? String(s.since).slice(0, 10) : "";
+    body = `<label class="field">Download
+        <select data-key="since-mode">${choices([["default", "new episodes only"], ["date", "everything since a date (backfill)"]], since ? "date" : undefined)}</select></label>
+      <label class="field${since ? "" : " hidden"}" id="pop-since">Since
+        <input type="date" data-key="since" value="${esc(since)}" max="${new Date().toISOString().slice(0, 10)}"></label>
+      <p class="muted pop-note">Without a backfill, the next run starts from the newest episode there is.</p>`;
+  } else if (which === "keep") {
+    const dk = feedDefaults.keep_days;
+    body = `<label class="field">Keep downloads
+        <select data-key="keep_days">${choices([
+          ["default", `library default (${dk ? dk + " days" : "for ever"})`],
+          ["7", "7 days"], ["14", "14 days"], ["30", "30 days"], ["60", "60 days"], ["90", "90 days"],
+          ["180", "180 days"], ["365", "1 year"], ["0", "for ever"]], s.keep_days)}</select></label>`;
+  } else {
+    const dpart = dq.part_size_mb ? `${dq.part_size_mb} MB` : "none";
+    body = `<label class="field">Highest quality
+        <select data-key="max_height">${choices([
+          ["default", `library default (${heightText(dq.max_height)})`], ["null", "best there is"],
+          ["2160", "2160p"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["576", "576p"],
+          ["480", "480p"], ["360", "360p"]], q.max_height)}</select></label>
+      <label class="field">Lowest quality
+        <select data-key="min_height">${choices([
+          ["default", `library default (${dq.min_height ? dq.min_height + "p" : "none"})`], ["null", "none"],
+          ["360", "360p"], ["480", "480p"], ["720", "720p"], ["1080", "1080p"]], q.min_height)}</select></label>
+      <label class="field">Fit in parts of
+        <select data-key="part_size_mb">${choices([
+          ["default", `library default (${dpart})`], ["null", "no size limit"],
+          ["25", "25 MB"], ["50", "50 MB"], ["95", "95 MB (Signal)"], ["190", "190 MB"]], q.part_size_mb)}</select></label>`;
+  }
+  const pop = $("pop");
+  pop.innerHTML = `<b>${esc(name)}</b>${body}<p class="config-line" id="pop-line"></p>`;
+  pop.classList.remove("hidden");
+  const r = btn.getBoundingClientRect();
+  pop.style.top = `${window.scrollY + r.bottom + 4}px`;
+  pop.style.left = `${Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 8))}px`;
+  popFor = `${name}/${which}`;
+
+  pop.querySelectorAll("[data-key]").forEach(el => el.addEventListener("change", () => {
+    const key = el.dataset.key;
+    if (key === "since-mode") {
+      if (el.value === "date") { $("pop-since").classList.remove("hidden"); pop.querySelector("[data-key=since]").focus(); return; }
+      return saveSettings(name, {since: null});
+    }
+    if (key === "since") return el.value && saveSettings(name, {since: el.value});
+    if (key === "keep_days") return saveSettings(name, {keep_days: el.value === "default" ? null : Number(el.value)});
+    saveSettings(name, {quality: {[key]: fromChoice(el.value)}});
+  }));
+}
+
+function closeSettings() { $("pop").classList.add("hidden"); popFor = null; }
+
+async function saveSettings(name, changes) {
+  const line = (text, cls) => { const l = $("pop-line"); if (l) { l.className = `config-line ${cls}`; l.innerHTML = text; } };
+  if (dirty()) return line("The configuration below has unsaved changes. Save or revert them first.", "bad");
+  line("Saving…", "muted");
+  try {
+    await api("api/feeds/settings", {method: "POST", body: {feed: name, changes}});
+    line("Saved. The next run uses it.", "ok");
+    loadConfig(true); loadFeeds(); loadActivity();
+  } catch (e) { line(esc(e.message), "bad"); }
+}
+
+document.addEventListener("click", (ev) => { if (popFor && !$("pop").contains(ev.target)) closeSettings(); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && popFor) closeSettings(); });
+
 async function loadFeeds() {
   try {
-    const {feeds} = await api("api/feeds");
+    const {feeds, defaults} = await api("api/feeds");
+    feedDefaults = defaults || feedDefaults;
+    feedData = Object.fromEntries(feeds.map(f => [f.name, f]));
     if (!feeds.length) { $("feeds").innerHTML = `<tr><td colspan="6" class="muted">No feeds in the config.</td></tr>`; return; }
     $("feeds").innerHTML = feeds.map(f => {
       const kinds = f.kinds.map(k => `<span class="pill">${esc(k)}</span>`).join("");
       const source = f.list
         ? `<span class="pill">list of ${f.urls} link(s)</span>`
         : `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(host(f.url))}</a>` + (f.urls > 1 ? ` <span class="muted">+${f.urls - 1}</span>` : "");
+      const pill = (which, text) => f.editable
+        ? `<button type="button" class="pill edit" data-set="${which}" data-name="${esc(f.name)}" title="Change">${text}</button>`
+        : `<span class="pill">${text}</span>`;
       const settings = [
-        f.since ? `backfill since ${esc(f.since)}` : (f.after ? `from ${esc(when(f.after))}` : `<span class="muted">not run yet</span>`),
-        `keep ${f.keep_days ? f.keep_days + "d" : "all"}`,
-        esc(f.quality),
-        f.filters ? `${f.filters} filter(s)` : "",
-      ].filter(Boolean).map(x => `<span class="pill">${x}</span>`).join("");
+        pill("since", f.since ? `backfill since ${esc(f.since)}` : (f.after ? `from ${esc(when(f.after))}` : `<span class="muted">not run yet</span>`)),
+        pill("keep", `keep ${f.keep_days ? f.keep_days + "d" : "all"}`),
+        pill("quality", esc(f.quality)),
+        f.filters ? `<span class="pill">${f.filters} filter(s)</span>` : "",
+      ].filter(Boolean).join("");
       const newest = f.newest ? `${esc(f.newest)}<br><span class="muted">${esc(f.newest_date)}</span>` : `<span class="muted">—</span>`;
       return `<tr>
         <td><b>${esc(f.name)}</b><br>${source} ${kinds}</td>
@@ -266,6 +365,9 @@ async function loadFeeds() {
     showEpisodeFeeds(feeds.map(f => f.name));
     document.querySelectorAll("[data-feed]").forEach(b => b.addEventListener("click", () =>
       start("api/run", {dry_run: !!b.dataset.dry, feeds: [b.dataset.feed]})));
+    document.querySelectorAll("[data-set]").forEach(b => b.addEventListener("click", (ev) => {
+      ev.stopPropagation(); openSettings(b);
+    }));
     document.querySelectorAll("[data-episodes]").forEach(b => b.addEventListener("click", () => {
       $("episodes-feed").value = b.dataset.episodes; loadEpisodes();
       $("episodes-section").scrollIntoView({behavior: "smooth", block: "start"});

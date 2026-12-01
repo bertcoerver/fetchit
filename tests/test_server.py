@@ -624,3 +624,45 @@ def test_the_clic_et_miam_box_signs_in_or_keeps_a_pasted_session(running, tmp_pa
     assert _call(base, "/api/clicetmiam/login", {"username": "parent@example.org", "password": "s3cret"})[0] == 200
     assert _call(base, "/api/clicetmiam/login", {"cookie": "testsession0123456789"})[0] == 200
     assert done == [("signed in", "parent@example.org"), ("kept", "testsession0123456789")]
+
+
+def test_the_panel_changes_a_feeds_settings(running, tmp_path):
+    start, _ = running
+    base, _ = start()
+    config = tmp_path / "fetchit.json"
+    status, reply = _call(base, "/api/feeds")
+    channel = next(f for f in reply["feeds"] if f["name"] == "Channel")
+    assert channel["editable"] and channel["settings"] == {"since": "2020-01-01", "quality": {"part_size_mb": 95}}
+    assert reply["defaults"]["keep_days"] == 30 and reply["defaults"]["quality"]["max_height"] == 1080
+
+    status, answer = _call(base, "/api/feeds/settings", {"feed": "Channel", "changes": {
+        "keep_days": 7, "since": None, "quality": {"max_height": 720, "part_size_mb": "default"}}})
+    assert status == 200, answer
+    entry = json.loads(config.read_text())["feeds"][1]
+    assert entry == {"name": "Channel", "url": "https://www.youtube.com/@x", "quality": {"max_height": 720},
+                     "keep_days": 7}
+    assert (tmp_path / "fetchit.json.bak").exists()
+
+    status, answer = _call(base, "/api/feeds/settings", {"feed": "Channel", "changes": {
+        "keep_days": None, "quality": {"max_height": "default"}, "since": "2024-05-01"}})
+    assert status == 200, answer
+    assert json.loads(config.read_text())["feeds"][1] == {
+        "name": "Channel", "url": "https://www.youtube.com/@x", "since": "2024-05-01"}
+
+
+@pytest.mark.parametrize("body, says", [
+    ({"feed": "Nope", "changes": {"keep_days": 7}}, "No feed called"),
+    ({"feed": "Blog", "changes": {"keep_days": -1}}, "keep_days"),
+    ({"feed": "Blog", "changes": {"since": "soon"}}, "since"),
+    ({"feed": "Blog", "changes": {"quality": {"min_height": 1080, "max_height": 720}}}, "above max_height"),
+    ({"feed": "Blog", "changes": {"url": "https://elsewhere.example/"}}, "Not a setting"),
+    ({"feed": "Blog", "changes": {}}, "No settings"),
+])
+def test_settings_a_run_would_refuse_change_nothing(running, tmp_path, body, says):
+    start, _ = running
+    base, _ = start()
+    config = tmp_path / "fetchit.json"
+    before = config.read_text()
+    status, answer = _call(base, "/api/feeds/settings", body)
+    assert status == 422 and says in answer["error"], answer
+    assert config.read_text() == before
