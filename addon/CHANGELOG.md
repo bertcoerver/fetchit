@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- Leave an episode's .nfo unlocked, so Jellyfin reads all of it
+
 ## 0.8.0
 
 - Change a feed's backfill, keep and quality from the panel's bubbles
