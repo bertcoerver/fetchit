@@ -50,10 +50,11 @@ that is a blog on e-Primo.
 rest. A source that says which episode of which season an item is (NPO does)
 gets those numbers; everything else is numbered by date, the season being the
 year and the episode the month, day and a counter — ``S2026E101901`` is the
-first of 19 October. The ``.nfo`` files are marked locked, so the server takes
-them as they are rather than searching online for a series of that name: a
-daily broadcast is in no database, and the nearest match is someone else's
-programme.
+first of 19 October. ``tvshow.nfo`` is marked locked, so the server takes the
+series as it is rather than searching online for one of that name: a daily
+broadcast is in no database, and the nearest match is someone else's
+programme. The episodes' ``.nfo`` files are not: Jellyfin would take the lock
+from a new one and then leave the rest of it unread.
 
 **Audio is filed as an album.** A Jellyfin music library reads the tags, so
 each file is tagged with the feed as album and artist, the episode as title,
@@ -520,7 +521,10 @@ def _episode_nfo(
     for genre in item.categories:
         _child(root, "genre", genre)
     _child(root, "studio", item.author or "")
-    _locked(root)
+    # Not locked, unlike tvshow.nfo: Jellyfin takes the lock from a new
+    # episode's .nfo before the rest of it, and then refuses the rest — the
+    # episode stays its file name, with no season or number. The series'
+    # lock is what keeps it from being looked up online, episodes and all.
     return root
 
 

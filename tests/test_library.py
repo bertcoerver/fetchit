@@ -152,7 +152,8 @@ def test_write_item_files_a_video_with_its_record_nfo_and_thumb(tmp_path):
     assert nfo.findtext("aired") == "2026-10-19"
     assert nfo.findtext("runtime") == "11"
     assert nfo.findtext("genre") == "Société"
-    assert nfo.findtext("lockdata") == "true"
+    # Locked, Jellyfin would leave a new episode its file name; see library.py.
+    assert nfo.find("lockdata") is None
 
 
 def test_write_item_files_text_as_a_record_alone(tmp_path):
