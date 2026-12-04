@@ -528,10 +528,9 @@ The layout is the contract between fetchit and whatever reads it.
   `Season 02/… - S02E28 - …`; everything else is numbered by date, the season being
   the year and the episode the month, day and a counter: `S2026E101901` is the first
   of 19 October. Beside each: a Kodi `.nfo` and a `-thumb.jpg`; above them
-  `tvshow.nfo`, `poster.jpg` and `fanart.jpg`. `tvshow.nfo` is locked, so a media
-  server takes the series as it is rather than looking it up online and finding
-  somebody else's programme. The episodes' `.nfo` files are not: Jellyfin takes the
-  lock from a new episode's `.nfo` and then ignores the rest of it.
+  `tvshow.nfo`, `poster.jpg` and `fanart.jpg`. The `.nfo` files say everything
+  there is to say, and are not locked: Jellyfin files every new episode of a locked
+  series locked and unread, under its file name.
 - **Audio** is an album: tagged with the feed as album and album artist, the episode
   as title, and its date. `cover.jpg` is the album's artwork.
 - **Artwork** is checked against the source about once a week. A poster or cover
@@ -545,9 +544,17 @@ The layout is the contract between fetchit and whatever reads it.
 ### In Jellyfin
 
 Add two libraries: one of type **Shows** pointing at `<library>/shows`, and one of
-type **Music** pointing at `<library>/podcasts`. Keep **Nfo** enabled as a metadata
-reader for the first. Folders starting with a dot are ignored, so `.fetchit` never
-shows up.
+type **Music** pointing at `<library>/podcasts`. For the first, in **Manage
+library**:
+
+- keep **Nfo** enabled as a metadata reader;
+- untick every **metadata downloader** (for series, seasons and episodes): a daily
+  broadcast is in no database, and the nearest match online is someone else's
+  programme;
+- untick **Nfo** under **Metadata savers**, or Jellyfin writes its own `.nfo` over
+  fetchit's.
+
+Folders starting with a dot are ignored, so `.fetchit` never shows up.
 
 ## Development
 

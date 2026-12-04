@@ -173,8 +173,11 @@ the new items.
 ## Jellyfin
 
 Give Jellyfin's add-on access to `/media`, then add two libraries: **Shows** at
-`/media/fetchit/shows` (keep **Nfo** enabled as a metadata reader) and **Music** at
-`/media/fetchit/podcasts`. Infuse can then connect to Jellyfin and shows the same
+`/media/fetchit/shows` and **Music** at `/media/fetchit/podcasts`. For Shows, in
+**Manage library**: keep **Nfo** enabled as a metadata reader, untick every metadata
+downloader (these series are in no database, and the nearest match is someone
+else's), and untick **Nfo** under Metadata savers, so Jellyfin does not write its
+own `.nfo` over fetchit's. Infuse can then connect to Jellyfin and shows the same
 series, seasons and synopses.
 
 ## What lives where

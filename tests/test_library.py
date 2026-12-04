@@ -152,7 +152,6 @@ def test_write_item_files_a_video_with_its_record_nfo_and_thumb(tmp_path):
     assert nfo.findtext("aired") == "2026-10-19"
     assert nfo.findtext("runtime") == "11"
     assert nfo.findtext("genre") == "Société"
-    # Locked, Jellyfin would leave a new episode its file name; see library.py.
     assert nfo.find("lockdata") is None
 
 
@@ -220,7 +219,8 @@ def test_write_feed_describes_the_feed_in_each_folder(tmp_path):
 
     show = ET.parse(tmp_path / "shows" / CFG.name / "tvshow.nfo").getroot()
     assert show.findtext("title") == "Le dessous des images"
-    assert show.findtext("lockdata") == "true"
+    # A locked series has Jellyfin file its new episodes unread; see library.py.
+    assert show.find("lockdata") is None
 
 
 def test_write_feed_keeps_what_a_feed_said_before_when_it_says_nothing(tmp_path):

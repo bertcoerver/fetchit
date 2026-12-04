@@ -50,11 +50,12 @@ that is a blog on e-Primo.
 rest. A source that says which episode of which season an item is (NPO does)
 gets those numbers; everything else is numbered by date, the season being the
 year and the episode the month, day and a counter — ``S2026E101901`` is the
-first of 19 October. ``tvshow.nfo`` is marked locked, so the server takes the
-series as it is rather than searching online for one of that name: a daily
-broadcast is in no database, and the nearest match is someone else's
-programme. The episodes' ``.nfo`` files are not: Jellyfin would take the lock
-from a new one and then leave the rest of it unread.
+first of 19 October. None of the ``.nfo`` files is marked locked
+(``lockdata``), though a daily broadcast is in no database and the nearest
+match online is someone else's programme: Jellyfin files every new episode of
+a locked series locked and unread — its file name for a title, no season, no
+number — whatever the episode's own ``.nfo`` says. Not searching online is a
+setting of the server's library instead; see the README.
 
 **Audio is filed as an album.** A Jellyfin music library reads the tags, so
 each file is tagged with the feed as album and artist, the episode as title,
@@ -521,10 +522,6 @@ def _episode_nfo(
     for genre in item.categories:
         _child(root, "genre", genre)
     _child(root, "studio", item.author or "")
-    # Not locked, unlike tvshow.nfo: Jellyfin takes the lock from a new
-    # episode's .nfo before the rest of it, and then refuses the rest — the
-    # episode stays its file name, with no season or number. The series'
-    # lock is what keeps it from being looked up online, episodes and all.
     return root
 
 
@@ -565,7 +562,7 @@ def write_feed(root: str, cfg: FeedConfig, parsed: ParsedFeed, kinds: set[str]) 
             _child(show, "title", meta["title"])
             _child(show, "plot", meta["description"])
             _child(show, "studio", meta["author"])
-            _locked(show)
+            # No <lockdata>: see the module docstring.
             nfo = os.path.join(folder, SHOW_NFO)
             data = _xml_bytes(show)
             if _read_bytes(nfo) != data:
@@ -789,11 +786,6 @@ def _child(parent: ET.Element, tag: str, text: str) -> None:
     text = _XML_UNSAFE_RE.sub("", text or "").strip()
     if text and text != "None":
         ET.SubElement(parent, tag).text = text
-
-
-def _locked(root: ET.Element) -> None:
-    """Tell a media server this file is the whole story, and not to go looking."""
-    ET.SubElement(root, "lockdata").text = "true"
 
 
 def _xml_bytes(root: ET.Element) -> bytes:
